@@ -1,0 +1,135 @@
+package com.simbaproduz.fixture.candidates.@PKG@;
+
+import com.simbaproduz.smbruntime.api.v2.SMBRuntimeModule;
+import com.simbaproduz.smbruntime.api.v2.SMBRuntimeModuleContext;
+import java.io.InputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeTransform;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.MethodTransform;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Fixture chain member @ID@ for the candidate suite, packaged alone with
+ * its own sidecars. For each target it inserts
+ * one call to {@code PointHooks.hit} (never run here) at the start of exactly one method (its
+ * "point", named in {@code point.properties} inside its own JAR). Missing or
+ * repeated points fail loudly, as a structural leaf must.
+ */
+public final class PointLeaf implements SMBRuntimeModule {
+    public static final String ID = "@ID@";
+    private static final ClassDesc HOOKS =
+            ClassDesc.of("com.simbaproduz.fixture.candidates.PointHooks");
+    // Stack maps are rebuilt from class files read as resources, never by
+    // loading a game class during preflight.
+    private static final ClassFile FILES = ClassFile.of(
+            ClassFile.ClassHierarchyResolverOption.of(
+                    java.lang.classfile.ClassHierarchyResolver.ofResourceParsing(
+                            ClassLoader.getSystemClassLoader())));
+    private final Map<String, String[]> points = new LinkedHashMap<>();
+    private final AtomicBoolean enabled = new AtomicBoolean(true);
+
+    public PointLeaf() {
+        Properties properties = new Properties();
+        try (InputStream input = getClass().getResourceAsStream("point.properties")) {
+            properties.load(input);
+        } catch (Exception exception) {
+            throw new IllegalStateException("fixture points unreadable", exception);
+        }
+        for (String target : properties.stringPropertyNames()) {
+            String[] value = properties.getProperty(target).split("#", 2);
+            points.put(target, value);
+        }
+    }
+
+    @Override
+    public String moduleId() {
+        return ID;
+    }
+
+    @Override
+    public Set<String> targetClasses() {
+        return Set.copyOf(points.keySet());
+    }
+
+    @Override
+    public void prepare(SMBRuntimeModuleContext context) {
+    }
+
+    @Override
+    public byte[] transformClass(String internalName, byte[] original) {
+        String[] point = points.get(internalName);
+        if (point == null) {
+            throw new IllegalStateException("not a target: " + internalName);
+        }
+        ClassModel model = FILES.parse(original);
+        int found = 0;
+        for (MethodModel method : model.methods()) {
+            if (method.methodName().equalsString(point[0])
+                    && method.methodType().equalsString(point[1])
+                    && method.code().isPresent()) {
+                found++;
+            }
+        }
+        if (found != 1) {
+            throw new IllegalStateException("point " + point[0] + point[1]
+                    + " found " + found + " times in " + internalName);
+        }
+        String leaf = moduleId();
+        CodeTransform hook = CodeTransform.ofStateful(() -> new CodeTransform() {
+            private boolean done;
+
+            @Override
+            public void accept(java.lang.classfile.CodeBuilder builder,
+                    java.lang.classfile.CodeElement element) {
+                if (!done) {
+                    builder.ldc(leaf);
+                    builder.invokestatic(HOOKS, "hit",
+                            MethodTypeDesc.of(ConstantDescs.CD_void,
+                                    ConstantDescs.CD_String));
+                    done = true;
+                }
+                builder.with(element);
+            }
+        });
+        return FILES.transformClass(model,
+                ClassTransform.transformingMethods(
+                        method -> method.methodName().equalsString(point[0])
+                                && method.methodType().equalsString(point[1]),
+                        MethodTransform.transformingCode(hook)));
+    }
+
+    @Override
+    public void activate(SMBRuntimeModuleContext context) {
+    }
+
+    @Override
+    public int chainOrder() {
+        return 50;
+    }
+
+    @Override
+    public boolean acceptsTransformedInput() {
+        return true;
+    }
+
+    @Override
+    public boolean setEnabled(boolean value, String source) {
+        enabled.set(value);
+        return value;
+    }
+
+    @Override
+    public boolean isEnabled() {
+        return enabled.get();
+    }
+}

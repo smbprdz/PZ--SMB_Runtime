@@ -1,0 +1,9 @@
+name=SMB Runtime
+id=SMB_Runtime
+description=Shared first-party Java runtime for supported SIMBAproduz mods on Project Zomboid B42.20.4, B42.21, B42.22.2 and B42.23.0 (RC1 and RC2). Local, reversible, and restricted by signed game profiles, class hashes, and module surfaces. It does not discover or execute third-party JARs. On Windows clients a small bridge, installed with the Runtime, starts it through the official Java agent route, so the game files stay untouched and the game version text shows agents=1. Monetized server use requires prior written authorization from SIMBAproduz.
+author=SIMBAproduz
+version=0.7.9
+url=https://simbaproduz.com
+poster=poster.png
+icon=icon.png
+zomboidversion=42

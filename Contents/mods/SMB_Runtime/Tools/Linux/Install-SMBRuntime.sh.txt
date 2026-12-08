@@ -1,0 +1,527 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+PRODUCT="SMB Runtime"
+ACTION="install"
+GAME_ROOT=""
+RUNTIME_ROOT=""
+STATE_ROOT="${XDG_DATA_HOME:-${HOME}/.local/share}/SMB Runtime"
+
+usage() {
+    cat <<'EOF'
+SMB Runtime dedicated-server setup for Linux
+
+Usage:
+  ./Install-SMBRuntime.sh repair    --game-root /path/to/pzserver [--runtime-root /path/to/SMB_Runtime]
+  ./Install-SMBRuntime.sh uninstall --game-root /path/to/pzserver
+  ./Install-SMBRuntime.sh status    --game-root /path/to/pzserver
+
+The server must be stopped. The installer never edits projectzomboid.jar.
+Repair also installs the first time. It can reapply SMB Runtime after the
+original launcher is restored. It keeps the verified backup and protects
+launcher changes it cannot identify.
+EOF
+}
+
+fail() {
+    printf '%s\n' "SMB_RUNTIME_LINUX_FAIL code=$1" >&2
+    exit 1
+}
+
+sha256() {
+    sha256sum "$1" | awk '{print toupper($1)}'
+}
+
+canonical_existing() {
+    readlink -f "$1"
+}
+
+canonical_future() {
+    python3 - "$1" <<'PY'
+import os, sys
+print(os.path.realpath(os.path.expanduser(sys.argv[1])))
+PY
+}
+
+while (($#)); do
+    case "$1" in
+        install|repair|uninstall|status)
+            ACTION="$1"
+            shift
+            ;;
+        --game-root)
+            (($# >= 2)) || fail "missing_game_root_value"
+            GAME_ROOT="$2"
+            shift 2
+            ;;
+        --runtime-root)
+            (($# >= 2)) || fail "missing_runtime_root_value"
+            RUNTIME_ROOT="$2"
+            shift 2
+            ;;
+        --state-root)
+            (($# >= 2)) || fail "missing_state_root_value"
+            STATE_ROOT="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            fail "unknown_argument"
+            ;;
+    esac
+done
+
+for command in python3 sha256sum readlink mktemp flock pgrep; do
+    command -v "$command" >/dev/null 2>&1 || fail "missing_command_${command}"
+done
+
+[[ -n "$GAME_ROOT" ]] || fail "game_root_required"
+[[ -d "$GAME_ROOT" ]] || fail "game_root_missing"
+GAME_ROOT="$(canonical_existing "$GAME_ROOT")"
+STATE_ROOT="$(canonical_future "$STATE_ROOT")"
+
+LAUNCHER="$GAME_ROOT/ProjectZomboid64.json"
+GAME_JAR="$GAME_ROOT/java/projectzomboid.jar"
+JAVA_BIN="$GAME_ROOT/jre64/bin/java"
+BOOTSTRAP_ROOT="$STATE_ROOT/bootstrap"
+STABLE_BOOTSTRAP="$BOOTSTRAP_ROOT/SMB_Runtime-bootstrap.jar"
+STABLE_CONFIG="$BOOTSTRAP_ROOT/bootstrap-config.json"
+RECEIPT_ROOT="$STATE_ROOT/receipts/dedicated"
+RECEIPT="$RECEIPT_ROOT/receipt.json"
+LAUNCHER_BACKUP="$RECEIPT_ROOT/ProjectZomboid64.json.before"
+
+[[ -f "$LAUNCHER" && ! -L "$LAUNCHER" ]] || fail "launcher_missing_or_unsafe"
+[[ -f "$GAME_JAR" && ! -L "$GAME_JAR" ]] || fail "game_jar_missing_or_unsafe"
+[[ -x "$JAVA_BIN" && ! -L "$JAVA_BIN" ]] || fail "java_missing_or_unsafe"
+paths_overlap() {
+    local first="$1" second="$2"
+    [[ "${first%/}/" == "${second%/}/"* || "${second%/}/" == "${first%/}/"* ]]
+}
+
+if paths_overlap "$STATE_ROOT" "$GAME_ROOT"; then
+    fail "state_root_overlaps_game_root"
+fi
+
+# Lock both directories for this process. The same launcher or the same state
+# might be selected via another invocation, even when the other path differs.
+exec {game_lock}<"$GAME_ROOT"
+flock -n "$game_lock" || fail "installer_busy"
+if [[ -d "$STATE_ROOT" ]]; then
+    exec {state_lock}<"$STATE_ROOT"
+    flock -n "$state_lock" || fail "installer_busy"
+fi
+
+launcher_state() {
+    python3 - "$LAUNCHER" "$STABLE_BOOTSTRAP" "$GAME_JAR" <<'PY'
+import json, os, sys
+path, bootstrap, game_jar = sys.argv[1:]
+with open(path, "r", encoding="utf-8") as handle:
+    data = json.load(handle)
+args = data.get("vmArgs")
+if not isinstance(args, list) or not all(isinstance(value, str) for value in args):
+    raise SystemExit("invalid_vmargs")
+expected = {
+    "-javaagent:" + bootstrap,
+    "-Dsmb.runtime.mode=server",
+    "-Dsmb.runtime.gameJar=" + game_jar,
+}
+print("exact" if expected.issubset(set(args)) else "absent")
+PY
+}
+
+if [[ "$ACTION" == "status" ]]; then
+    state="$(launcher_state)" || fail "launcher_json_invalid"
+    if [[ -f "$RECEIPT" && -f "$STABLE_BOOTSTRAP" && -f "$STABLE_CONFIG" \
+            && "$state" == "exact" ]]; then
+        printf '%s\n' "SMB_RUNTIME_LINUX_STATUS installed=true launcher=exact"
+        exit 0
+    fi
+    printf '%s\n' "SMB_RUNTIME_LINUX_STATUS installed=false launcher=$state"
+    exit 1
+fi
+
+require_server_stopped() {
+    if pgrep -f '([z]ombie\.network\.GameServer|[P]rojectZomboid64)' \
+            >/dev/null 2>&1; then
+        fail "server_is_running"
+    fi
+}
+
+LAUNCHER_TEMP=""
+
+replace_launcher() {
+    local source="$1" expected_current="$2" expected_replacement="$3"
+    LAUNCHER_TEMP="$(mktemp -- "$LAUNCHER.smb-runtime.XXXXXX")" || return 1
+    cp -- "$source" "$LAUNCHER_TEMP" || return 1
+    chmod --reference="$LAUNCHER" "$LAUNCHER_TEMP" || return 1
+    [[ "$(sha256 "$LAUNCHER_TEMP")" == "$expected_replacement" &&
+        ! -L "$LAUNCHER" && "$(sha256 "$LAUNCHER")" == "$expected_current" ]] || return 1
+    mv -fT -- "$LAUNCHER_TEMP" "$LAUNCHER" || return 1
+    LAUNCHER_TEMP=""
+}
+
+require_server_stopped
+
+if [[ "$ACTION" == "uninstall" ]]; then
+    [[ ! -L "$BOOTSTRAP_ROOT" && ! -L "$STATE_ROOT/receipts" && ! -L "$RECEIPT_ROOT" ]] \
+        || fail "installer_state_directory_unsafe"
+    [[ -f "$RECEIPT" && ! -L "$RECEIPT" ]] || fail "receipt_missing_or_unsafe"
+    [[ -f "$LAUNCHER_BACKUP" && ! -L "$LAUNCHER_BACKUP" ]] \
+        || fail "launcher_backup_missing_or_unsafe"
+
+    readarray -t receipt_values < <(python3 - "$RECEIPT" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as handle:
+    data = json.load(handle)
+keys = {"schema", "launcher", "beforeSha256", "afterSha256", "stableBootstrap", "coreRoot"}
+if set(data) != keys or data.get("schema") != "smb-runtime-linux-receipt-v1":
+    raise SystemExit("invalid_receipt")
+for key in ("launcher", "beforeSha256", "afterSha256", "stableBootstrap", "coreRoot"):
+    print(data[key])
+PY
+    ) || fail "receipt_invalid"
+
+    ((${#receipt_values[@]} == 5)) || fail "receipt_invalid"
+    [[ "${receipt_values[0]}" == "$LAUNCHER" ]] || fail "receipt_launcher_mismatch"
+    [[ "${receipt_values[3]}" == "$STABLE_BOOTSTRAP" ]] \
+        || fail "receipt_bootstrap_mismatch"
+    original_hash="${receipt_values[1]}"
+    installed_hash="${receipt_values[2]}"
+    [[ "$(sha256 "$LAUNCHER_BACKUP")" == "$original_hash" ]] \
+        || fail "launcher_backup_hash_mismatch"
+
+    current_hash="$(sha256 "$LAUNCHER")"
+    if [[ "$current_hash" != "$original_hash" ]]; then
+        [[ "$current_hash" == "$installed_hash" ]] || fail "launcher_changed_refusing_uninstall"
+        require_server_stopped
+        trap 'if [[ -n "$LAUNCHER_TEMP" ]]; then rm -f -- "$LAUNCHER_TEMP"; fi' EXIT
+        replace_launcher "$LAUNCHER_BACKUP" "$current_hash" "$original_hash" || fail "launcher_restore_failed"
+    fi
+    [[ ! -L "$LAUNCHER" && "$(sha256 "$LAUNCHER")" == "$original_hash" ]] \
+        || fail "launcher_changed_refusing_uninstall"
+
+    rm -f -- "$STABLE_CONFIG" "$STABLE_BOOTSTRAP" "$RECEIPT" "$LAUNCHER_BACKUP"
+    printf '%s\n' "SMB_RUNTIME_LINUX_UNINSTALL_OK launcher_restored=true"
+    exit 0
+fi
+
+[[ "$ACTION" == "install" || "$ACTION" == "repair" ]] \
+    || fail "unsupported_action"
+
+EXISTING_INSTALL=false
+CURRENT_LAUNCHER_HASH="$(sha256 "$LAUNCHER")"
+ORIGINAL_BEFORE_HASH="$CURRENT_LAUNCHER_HASH"
+if [[ -e "$RECEIPT" || -L "$RECEIPT" ]]; then
+    [[ "$ACTION" == "repair" ]] || fail "already_installed"
+    [[ -f "$RECEIPT" && ! -L "$RECEIPT" ]] \
+        || fail "receipt_missing_or_unsafe"
+    [[ -f "$LAUNCHER_BACKUP" && ! -L "$LAUNCHER_BACKUP" ]] \
+        || fail "launcher_backup_missing_or_unsafe"
+    readarray -t existing_values < <(python3 - "$RECEIPT" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as handle:
+    data = json.load(handle)
+keys = {"schema", "launcher", "beforeSha256", "afterSha256", "stableBootstrap", "coreRoot"}
+if set(data) != keys or data.get("schema") != "smb-runtime-linux-receipt-v1":
+    raise SystemExit("invalid_receipt")
+for key in ("launcher", "beforeSha256", "afterSha256", "stableBootstrap", "coreRoot"):
+    print(data[key])
+PY
+    ) || fail "receipt_invalid"
+    [[ "${existing_values[0]}" == "$LAUNCHER" ]] \
+        || fail "receipt_launcher_mismatch"
+    [[ "${existing_values[3]}" == "$STABLE_BOOTSTRAP" ]] \
+        || fail "receipt_bootstrap_mismatch"
+    ORIGINAL_BEFORE_HASH="${existing_values[1]}"
+    [[ "$(sha256 "$LAUNCHER_BACKUP")" == "$ORIGINAL_BEFORE_HASH" ]] \
+        || fail "launcher_backup_hash_mismatch"
+    if [[ "$CURRENT_LAUNCHER_HASH" != "${existing_values[2]}" \
+            && "$CURRENT_LAUNCHER_HASH" != "$ORIGINAL_BEFORE_HASH" ]]; then
+        printf '%s\n' \
+            'The launcher differs from the installed copy and the verified original backup. Your files are unchanged.' \
+            'If the server updated or a hosting panel changed the launcher, report this error with the game build and hosting setup.' >&2
+        fail "launcher_changed_refusing_repair"
+    fi
+    EXISTING_INSTALL=true
+fi
+
+if [[ -z "$RUNTIME_ROOT" ]]; then
+    SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+    RUNTIME_ROOT="$(dirname -- "$SCRIPT_ROOT")"
+    if [[ ! -d "$RUNTIME_ROOT/42/media/java/core" \
+            && -d "$(dirname -- "$RUNTIME_ROOT")/42/media/java/core" ]]; then
+        RUNTIME_ROOT="$(dirname -- "$RUNTIME_ROOT")"
+    fi
+fi
+[[ -d "$RUNTIME_ROOT" ]] || fail "runtime_root_missing"
+RUNTIME_ROOT="$(canonical_existing "$RUNTIME_ROOT")"
+if paths_overlap "$STATE_ROOT" "$RUNTIME_ROOT"; then
+    fail "state_root_overlaps_workshop_mod"
+fi
+
+SOURCE_BOOTSTRAP="$RUNTIME_ROOT/42/media/java/bootstrap/SMB_Runtime-bootstrap.jar"
+SOURCE_BOOTSTRAP_SIDECAR="$SOURCE_BOOTSTRAP.sha256"
+CORE_ROOT="$RUNTIME_ROOT/42/media/java/core"
+CORE_JAR="$CORE_ROOT/SMB_Runtime-core.jar"
+CORE_MANIFEST="$CORE_ROOT/core-manifest.json"
+CORE_SIGNATURE="$CORE_ROOT/core-manifest.sig"
+CORE_MANIFEST_V2="$CORE_ROOT/core-manifest-v2.json"
+CORE_SIGNATURE_V2="$CORE_ROOT/core-manifest-v2.sig"
+
+for path in "$SOURCE_BOOTSTRAP" "$SOURCE_BOOTSTRAP_SIDECAR" "$CORE_JAR" \
+        "$CORE_MANIFEST" "$CORE_SIGNATURE" "$CORE_MANIFEST_V2" \
+        "$CORE_SIGNATURE_V2"; do
+    [[ -f "$path" && ! -L "$path" ]] || fail "runtime_payload_missing_or_unsafe"
+done
+
+sidecar_hash="$(awk 'NR==1 {print toupper($1)}' "$SOURCE_BOOTSTRAP_SIDECAR")"
+[[ "$sidecar_hash" =~ ^[0-9A-F]{64}$ ]] || fail "bootstrap_sidecar_invalid"
+[[ "$(sha256 "$SOURCE_BOOTSTRAP")" == "$sidecar_hash" ]] \
+    || fail "bootstrap_hash_mismatch"
+
+readarray -t manifest_values < <(python3 - "$CORE_MANIFEST_V2" \
+        "$(sha256 "$GAME_JAR")" <<'PY'
+import json, re, sys
+path, game_hash = sys.argv[1:]
+with open(path, "r", encoding="utf-8") as handle:
+    data = json.load(handle)
+profiles = data.get("gameProfiles")
+policy = data.get("uncertifiedGamePolicy")
+if data.get("schema") != "smb-runtime-core-manifest-v2" \
+        or policy not in ("reject", "structural") \
+        or not isinstance(profiles, list) or not 1 <= len(profiles) <= 16:
+    raise SystemExit(1)
+selected = ("unsupported", "-")
+for entry in profiles:
+    build = str(entry.get("gameBuild", ""))
+    digest = str(entry.get("gameJarSha256", "")).upper()
+    if not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}(?:\.[0-9]{1,4})?", build) \
+            or not re.fullmatch(r"[0-9A-F]{64}", digest):
+        raise SystemExit(1)
+    if digest == game_hash:
+        selected = ("certified", build)
+if selected[0] == "unsupported" and policy == "structural":
+    selected = ("structural", "uncertified")
+for value in (data["coreJarSha256"], data["coreVersion"],
+              data["releaseSequence"], selected[0], selected[1]):
+    print(value)
+PY
+)
+((${#manifest_values[@]} == 5)) || fail "core_manifest_invalid"
+
+[[ "${manifest_values[3]}" != "unsupported" ]] \
+    || fail "game_jar_not_supported"
+[[ "$(sha256 "$CORE_JAR")" == "${manifest_values[0]^^}" ]] \
+    || fail "core_jar_hash_mismatch"
+[[ -s "$CORE_SIGNATURE" && -s "$CORE_SIGNATURE_V2" ]] \
+    || fail "core_signature_empty"
+if [[ "${manifest_values[3]}" == "structural" ]]; then
+    printf '%s\n' "SMB_RUNTIME_LINUX_NOTICE code=game_build_uncertified mode=structural transforms=disabled" >&2
+fi
+
+if [[ ! -v state_lock ]]; then
+    mkdir -p -- "$STATE_ROOT"
+    exec {state_lock}<"$STATE_ROOT"
+    flock -n "$state_lock" || fail "installer_busy"
+    [[ ! -e "$RECEIPT" && ! -L "$RECEIPT" ]] || fail "installer_state_changed_retry"
+fi
+[[ ! -L "$BOOTSTRAP_ROOT" && ! -L "$STATE_ROOT/receipts" && ! -L "$RECEIPT_ROOT" ]] \
+    || fail "installer_state_directory_unsafe"
+mkdir -p -- "$BOOTSTRAP_ROOT" "$RECEIPT_ROOT"
+chmod 700 -- "$STATE_ROOT" "$BOOTSTRAP_ROOT" "$RECEIPT_ROOT"
+TRANSACTION_ROOT="$(mktemp -d "$STATE_ROOT/.linux-install.XXXXXX")"
+LAUNCHER_RESTORE_REQUIRED=false
+STATE_RESTORE_REQUIRED=false
+STATE_TARGETS=("$LAUNCHER_BACKUP" "$STABLE_BOOTSTRAP" "$STABLE_CONFIG" "$RECEIPT")
+rollback() {
+    local status=$? completed=true target staged index
+    if [[ "$LAUNCHER_RESTORE_REQUIRED" == "true" ]]; then
+        if [[ -L "$LAUNCHER" || ! -f "$LAUNCHER" ]]; then
+            completed=false
+        elif [[ "$(sha256 "$LAUNCHER")" == "$after_hash" ]]; then
+            replace_launcher "$TRANSACTION_ROOT/launcher.before" "$after_hash" "$CURRENT_LAUNCHER_HASH" || completed=false
+        elif [[ "$(sha256 "$LAUNCHER")" != "$CURRENT_LAUNCHER_HASH" ]]; then
+            completed=false
+        fi
+    fi
+    if [[ "$STATE_RESTORE_REQUIRED" == "true" ]]; then
+        for index in "${!STATE_TARGETS[@]}"; do
+            target="${STATE_TARGETS[index]}"
+            staged="$TRANSACTION_ROOT/state.before.$index"
+            if [[ -f "$staged" ]]; then
+                mv -fT -- "$staged" "$target" || completed=false
+            else
+                rm -f -- "$target" || completed=false
+            fi
+        done
+    fi
+    if [[ -n "$LAUNCHER_TEMP" ]]; then
+        rm -f -- "$LAUNCHER_TEMP" || completed=false
+    fi
+    if [[ "$completed" == "true" ]]; then
+        rm -rf -- "$TRANSACTION_ROOT"
+    else
+        printf '%s\n' "SMB_RUNTIME_LINUX_ROLLBACK retained=$TRANSACTION_ROOT" >&2
+    fi
+    if ((status != 0)); then
+        printf '%s\n' "SMB_RUNTIME_LINUX_ROLLBACK completed=$completed" >&2
+    fi
+    exit "$status"
+}
+trap rollback EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+cp -- "$LAUNCHER" "$TRANSACTION_ROOT/launcher.before"
+[[ "$(sha256 "$TRANSACTION_ROOT/launcher.before")" == "$CURRENT_LAUNCHER_HASH" ]] \
+    || fail "launcher_changed_during_setup"
+cp -- "$SOURCE_BOOTSTRAP" "$TRANSACTION_ROOT/SMB_Runtime-bootstrap.jar"
+python3 - "$TRANSACTION_ROOT/bootstrap-config.json" "$CORE_ROOT" \
+        "$RUNTIME_ROOT" "$GAME_ROOT" "$HOME" <<'PY'
+import json, os, sys
+path, core_root, runtime_root, game_root, home = sys.argv[1:]
+roots = []
+def add(candidate):
+    # Resolve profile aliases before the bootstrap validates each path component.
+    candidate = os.path.realpath(candidate)
+    if os.path.isdir(candidate) and candidate not in roots and len(roots) < 8:
+        roots.append(candidate)
+cursor = os.path.abspath(runtime_root)
+while True:
+    leaf = os.path.basename(cursor).lower()
+    if leaf == "workshop":
+        add(cursor)
+        add(os.path.join(os.path.dirname(cursor), "mods"))
+    elif leaf == "mods":
+        add(cursor)
+    elif leaf == "content" and os.path.basename(os.path.dirname(cursor)).lower() == "workshop":
+        add(os.path.join(cursor, "108600"))
+    parent = os.path.dirname(cursor)
+    if parent == cursor:
+        break
+    cursor = parent
+common = os.path.dirname(os.path.abspath(game_root))
+if os.path.basename(common).lower() == "common":
+    steamapps = os.path.dirname(common)
+    add(os.path.join(steamapps, "workshop", "content", "108600"))
+add(os.path.join(home, "Zomboid", "mods"))
+add(os.path.join(home, "Zomboid_B42_Unstable", "mods"))
+with open(path, "w", encoding="utf-8", newline="\n") as handle:
+    json.dump({
+        "schema": "smb-runtime-bootstrap-config-v2",
+        "coreRoot": core_root,
+        "moduleSearchRoots": roots,
+    }, handle, ensure_ascii=True, separators=(",", ":"))
+    handle.write("\n")
+PY
+
+preflight_output="$TRANSACTION_ROOT/preflight.log"
+set +e
+"$JAVA_BIN" \
+    "-javaagent:$TRANSACTION_ROOT/SMB_Runtime-bootstrap.jar" \
+    "-Dsmb.runtime.mode=off" \
+    "-Dsmb.runtime.gameJar=$GAME_JAR" \
+    -version >"$preflight_output" 2>&1
+preflight_status=$?
+set -e
+[[ $preflight_status -eq 0 ]] || fail "bootstrap_preflight_process_failed"
+grep -Fq 'event=bootstrap_core_loaded' "$preflight_output" \
+    || fail "bootstrap_preflight_contract_failed"
+grep -Eq "event=bootstrap_game_profile version=[^ ]+ profile=${manifest_values[3]} " \
+        "$preflight_output" \
+    || fail "bootstrap_preflight_profile_mismatch"
+
+python3 - "$TRANSACTION_ROOT/launcher.before" "$TRANSACTION_ROOT/launcher.after" \
+        "$STABLE_BOOTSTRAP" "$GAME_JAR" <<'PY'
+import json, os, sys
+source, target, bootstrap, game_jar = sys.argv[1:]
+with open(source, "r", encoding="utf-8") as handle:
+    data = json.load(handle)
+args = data.get("vmArgs")
+if not isinstance(args, list) or not all(isinstance(value, str) for value in args):
+    raise SystemExit("invalid_vmargs")
+clean = []
+for value in args:
+    lower = value.lower()
+    normalized = value.replace("\\", "/").lower()
+    if lower.startswith("-dsmb.runtime.mode=") or lower.startswith("-dsmb.runtime.gamejar="):
+        continue
+    if lower.startswith("-javaagent:") and normalized.endswith("/smb_runtime-bootstrap.jar"):
+        continue
+    clean.append(value)
+clean.extend([
+    "-javaagent:" + bootstrap,
+    "-Dsmb.runtime.mode=server",
+    "-Dsmb.runtime.gameJar=" + game_jar,
+])
+data["vmArgs"] = clean
+with open(target, "w", encoding="utf-8", newline="\n") as handle:
+    json.dump(data, handle, ensure_ascii=False, indent=2)
+    handle.write("\n")
+PY
+
+python3 -m json.tool "$TRANSACTION_ROOT/launcher.after" >/dev/null \
+    || fail "patched_launcher_invalid"
+
+after_hash="$(sha256 "$TRANSACTION_ROOT/launcher.after")"
+[[ ! -L "$LAUNCHER" && "$(sha256 "$LAUNCHER")" == "$CURRENT_LAUNCHER_HASH" ]] \
+    || fail "launcher_changed_during_setup"
+
+python3 - "$TRANSACTION_ROOT/receipt.json" "$LAUNCHER" "$ORIGINAL_BEFORE_HASH" "$after_hash" \
+        "$STABLE_BOOTSTRAP" "$CORE_ROOT" <<'PY'
+import json, sys
+path, launcher, before_hash, after_hash, bootstrap, core_root = sys.argv[1:]
+with open(path, "w", encoding="utf-8", newline="\n") as handle:
+    json.dump({
+        "schema": "smb-runtime-linux-receipt-v1",
+        "launcher": launcher,
+        "beforeSha256": before_hash,
+        "afterSha256": after_hash,
+        "stableBootstrap": bootstrap,
+        "coreRoot": core_root,
+    }, handle, ensure_ascii=True, separators=(",", ":"))
+    handle.write("\n")
+PY
+
+for index in "${!STATE_TARGETS[@]}"; do
+    target="${STATE_TARGETS[index]}"
+    if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
+        fail "installer_state_file_unsafe"
+    fi
+    if [[ -f "$target" ]]; then
+        cp -p -- "$target" "$TRANSACTION_ROOT/state.before.$index"
+    fi
+done
+chmod 600 -- "$TRANSACTION_ROOT/launcher.before" "$TRANSACTION_ROOT/SMB_Runtime-bootstrap.jar" \
+    "$TRANSACTION_ROOT/bootstrap-config.json" "$TRANSACTION_ROOT/receipt.json"
+
+require_server_stopped
+STATE_RESTORE_REQUIRED=true
+if [[ "$EXISTING_INSTALL" != "true" ]]; then
+    cp -- "$TRANSACTION_ROOT/launcher.before" "$TRANSACTION_ROOT/backup.after"
+    mv -fT -- "$TRANSACTION_ROOT/backup.after" "$LAUNCHER_BACKUP" || fail "launcher_backup_write_failed"
+fi
+mv -fT -- "$TRANSACTION_ROOT/SMB_Runtime-bootstrap.jar" "$STABLE_BOOTSTRAP" || fail "bootstrap_write_failed"
+mv -fT -- "$TRANSACTION_ROOT/bootstrap-config.json" "$STABLE_CONFIG" || fail "bootstrap_config_write_failed"
+
+[[ ! -L "$LAUNCHER" && "$(sha256 "$LAUNCHER")" == "$CURRENT_LAUNCHER_HASH" ]] \
+    || fail "launcher_changed_during_setup"
+if [[ "$CURRENT_LAUNCHER_HASH" != "$after_hash" ]]; then
+    LAUNCHER_RESTORE_REQUIRED=true
+    replace_launcher "$TRANSACTION_ROOT/launcher.after" "$CURRENT_LAUNCHER_HASH" "$after_hash" || fail "launcher_write_failed"
+fi
+[[ "$(sha256 "$LAUNCHER")" == "$after_hash" ]] || fail "launcher_write_failed"
+mv -fT -- "$TRANSACTION_ROOT/receipt.json" "$RECEIPT" || fail "receipt_write_failed"
+
+LAUNCHER_RESTORE_REQUIRED=false STATE_RESTORE_REQUIRED=false
+operation="$(if [[ "$EXISTING_INSTALL" == "true" ]]; then
+    printf '%s' repair
+else
+    printf '%s' install
+fi)"
+printf '%s\n' \
+    "SMB_RUNTIME_LINUX_${operation^^}_OK coreVersion=${manifest_values[1]} releaseSequence=${manifest_values[2]} gameProfile=${manifest_values[3]} gameBuild=${manifest_values[4]} launcherSha256=$after_hash"

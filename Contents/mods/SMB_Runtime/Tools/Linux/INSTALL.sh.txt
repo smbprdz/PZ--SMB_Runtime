@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+DRIVER="$SCRIPT_ROOT/Install-SMBRuntime.sh"
+if [[ ! -f "$DRIVER" ]]; then
+    DRIVER="$SCRIPT_ROOT/Install-SMBRuntime.sh.txt"
+fi
+exec bash "$DRIVER" repair "$@"

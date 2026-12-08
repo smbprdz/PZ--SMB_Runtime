@@ -1,0 +1,296 @@
+SIMBAproduz COMMUNITY USE LICENSE
+Version 1.0 - 2026
+
+Copyright (c) 2026 SIMBAproduz. All rights reserved.
+
+IMPORTANT
+
+COMMUNITY USE IS WELCOME. MONETIZED SERVERS HAVE NO RIGHT TO USE THE
+COVERED WORK WITHOUT PRIOR, DIRECT, EXPRESS, WRITTEN AUTHORIZATION FROM
+SIMBAproduz.
+
+1. Covered Work
+
+This license applies to the original code, artwork, textures, documentation,
+tools, metadata, and other original components created by SIMBAproduz in the
+mod or package that includes this file, collectively the "Covered Work".
+
+Project Zomboid, its code, assets, trademarks, and other intellectual property
+belong to The Indie Stone or their respective owners. Third-party components
+included with the Covered Work remain governed by their own licenses.
+
+2. Community License Grant
+
+Subject to this license, SIMBAproduz grants you a limited, non-exclusive,
+non-transferable, revocable license to:
+
+a. install and use the Covered Work for personal, non-commercial gameplay;
+
+b. install and use the Covered Work on a server only while the server, its
+operator, its network, and its Related Community are entirely non-monetized;
+
+c. create and distribute your own original data-only addons through the
+documented public addon interfaces, provided that the addon does not copy,
+bundle, modify, reupload, or redistribute the Covered Work and does not imply
+endorsement by or affiliation with SIMBAproduz; and
+
+d. link to or include the official Steam Workshop item in a Steam Collection.
+
+No ownership is transferred. All rights not expressly granted are reserved.
+
+3. Monetized Servers Require Written Authorization
+
+A Monetized Server is any server, server network, operator, organization, or
+Related Community that directly or indirectly receives, requests, expects, or
+is intended to produce money, revenue, compensation, goods, services,
+promotion, or any other economic benefit connected to the server.
+
+Monetization includes, without limitation:
+
+a. mandatory or optional donations, tips, crowdfunding, or fundraising;
+
+b. paid access, paid whitelist, subscriptions, memberships, or entry fees;
+
+c. VIP status, queue priority, reserved slots, roles, ranks, cosmetics, items,
+currency, boosts, rewards, perks, or advantages connected to payment;
+
+d. stores, marketplaces, commissions, service fees, or sales connected to the
+server or its community;
+
+e. advertising, sponsorships, affiliate revenue, brand agreements, or paid
+promotion connected to the server;
+
+f. monetization operated through a website, Discord, social account, company,
+partner, intermediary, or any other Related Community surface; and
+
+g. non-cash consideration, services, credits, hosting, hardware, or other
+benefits received in exchange for access, promotion, operation, or advantages.
+
+A "Related Community" is any website, Discord server, social account, store,
+membership, organization, or service controlled by, shared with, promoted by,
+or operated for the benefit of the server or its operator.
+
+A Monetized Server may not install, load, enable, use, copy, modify, integrate,
+distribute, require, include in a modpack, or make any part of the Covered Work
+available to players unless SIMBAproduz first grants direct, express, written
+authorization identifying the authorized operator, server, Covered Work, scope,
+and any applicable conditions.
+
+Subscription, download, technical access, Steam visibility, prior use, silence,
+failure to object, a donation to SIMBAproduz, or permission granted to another
+server does not constitute authorization. A request for authorization is not
+authorization.
+
+Authorization requests must be made through an official SIMBAproduz contact
+channel published at https://simbaproduz.com or through the official Steam
+Workshop item. Only an express written response from SIMBAproduz is valid.
+
+4. Independent Player Content
+
+Independent gameplay videos, screenshots, streams, reviews, and other player
+content do not by themselves make a server monetized under this license. This
+exception does not apply when that content is controlled by, commissioned by,
+revenue-shared with, or operated for the economic benefit of the server,
+operator, or Related Community.
+
+5. Prohibited Redistribution and Misrepresentation
+
+Except where this license expressly allows it, you may not:
+
+a. reupload, mirror, sell, sublicense, redistribute, or bundle the Covered Work;
+
+b. distribute modified versions or derivative packages of the Covered Work;
+
+c. remove or alter copyright, license, authorship, or attribution notices;
+
+d. present the Covered Work as your own, as official Project Zomboid content,
+or as endorsed by SIMBAproduz; or
+
+e. use the Covered Work in violation of Project Zomboid, Steam Workshop, Valve,
+or applicable law and platform rules.
+
+Private local modification for personal, non-commercial, non-distributed use is
+permitted. No right to publish or redistribute that modification is granted.
+
+6. Platform and Game Rights
+
+Nothing in this license limits rights that must be granted to Valve, The Indie
+Stone, or their affiliates under the Steam Subscriber Agreement, Project
+Zomboid Terms and Conditions, Project Zomboid Modding Policy, or other
+applicable mandatory platform terms. If a mandatory term conflicts with this
+license, that term controls only to the minimum extent required by the conflict.
+All remaining terms continue to apply.
+
+7. Termination
+
+This license terminates automatically upon breach. After termination, you must
+immediately stop using the Covered Work and remove it from every server,
+modpack, distribution, and controlled system. Sections concerning ownership,
+restrictions, disclaimers, and enforcement survive termination.
+
+8. No Warranty
+
+THE COVERED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. TO THE MAXIMUM EXTENT PERMITTED BY LAW, SIMBAproduz IS NOT LIABLE FOR
+ANY CLAIM, DAMAGE, DATA LOSS, SERVER INTERRUPTION, OR OTHER LIABILITY ARISING
+FROM THE COVERED WORK OR ITS USE.
+
+9. Language
+
+The English text above is the controlling version. The Portuguese translation
+below is provided for accessibility.
+
+===============================================================================
+
+LICENCA DE USO COMUNITARIO SIMBAproduz
+Versao 1.0 - 2026
+
+Copyright (c) 2026 SIMBAproduz. Todos os direitos reservados.
+
+IMPORTANTE
+
+O USO COMUNITARIO E BEM-VINDO. SERVIDORES MONETIZADOS NAO TEM DIREITO DE USAR
+A OBRA COBERTA SEM AUTORIZACAO PREVIA, DIRETA, EXPRESSA E ESCRITA DA
+SIMBAproduz.
+
+1. Obra Coberta
+
+Esta licenca se aplica ao codigo, arte, texturas, documentacao, ferramentas,
+metadata e outros componentes originais criados pela SIMBAproduz no mod ou
+pacote que inclui este arquivo, em conjunto denominados "Obra Coberta".
+
+Project Zomboid, seu codigo, assets, marcas e demais propriedades intelectuais
+pertencem a The Indie Stone ou aos respectivos titulares. Componentes de
+terceiros incluidos com a Obra Coberta continuam regidos por suas proprias
+licencas.
+
+2. Concessao para Uso Comunitario
+
+Sujeita a esta licenca, a SIMBAproduz concede uma permissao limitada,
+nao exclusiva, intransferivel e revogavel para:
+
+a. instalar e usar a Obra Coberta em jogo pessoal e nao comercial;
+
+b. instalar e usar a Obra Coberta em um servidor apenas enquanto o servidor,
+seu operador, sua rede e sua Comunidade Relacionada forem integralmente nao
+monetizados;
+
+c. criar e distribuir seus proprios addons data-only originais pelas interfaces
+publicas documentadas, desde que o addon nao copie, inclua, modifique, reenvie
+ou redistribua a Obra Coberta e nao sugira endosso ou afiliacao com a
+SIMBAproduz; e
+
+d. criar link para o item oficial da Oficina Steam ou inclui-lo em uma Colecao
+Steam.
+
+Nenhuma propriedade e transferida. Todos os direitos nao concedidos
+expressamente permanecem reservados.
+
+3. Servidores Monetizados Exigem Autorizacao Escrita
+
+Servidor Monetizado e qualquer servidor, rede de servidores, operador,
+organizacao ou Comunidade Relacionada que, direta ou indiretamente, receba,
+solicite, espere ou tenha a intencao de produzir dinheiro, receita,
+remuneracao, bens, servicos, promocao ou qualquer outro beneficio economico
+ligado ao servidor.
+
+Monetizacao inclui, sem limitacao:
+
+a. doacoes, gorjetas, financiamento coletivo ou arrecadacao, obrigatorios ou
+opcionais;
+
+b. acesso pago, whitelist paga, assinaturas, membros ou taxas de entrada;
+
+c. status VIP, prioridade em fila, vagas reservadas, cargos, ranks, cosmeticos,
+itens, moeda, boosts, recompensas, vantagens ou beneficios ligados a pagamento;
+
+d. lojas, marketplaces, comissoes, taxas de servico ou vendas ligadas ao
+servidor ou a sua comunidade;
+
+e. publicidade, patrocinios, receita de afiliados, acordos de marca ou promocao
+paga ligados ao servidor;
+
+f. monetizacao operada por site, Discord, conta social, empresa, parceiro,
+intermediario ou qualquer outra superficie da Comunidade Relacionada; e
+
+g. contraprestacao nao financeira, servicos, creditos, hospedagem, hardware ou
+outros beneficios recebidos em troca de acesso, promocao, operacao ou
+vantagens.
+
+"Comunidade Relacionada" e qualquer site, servidor Discord, conta social, loja,
+associacao, organizacao ou servico controlado, compartilhado, promovido ou
+operado em beneficio do servidor ou de seu operador.
+
+Um Servidor Monetizado nao pode instalar, carregar, ativar, usar, copiar,
+modificar, integrar, distribuir, exigir, incluir em modpack ou disponibilizar
+qualquer parte da Obra Coberta aos jogadores sem que a SIMBAproduz conceda
+primeiro autorizacao direta, expressa e escrita, identificando o operador, o
+servidor, a Obra Coberta, o escopo e as condicoes aplicaveis.
+
+Assinatura, download, acesso tecnico, visibilidade na Steam, uso anterior,
+silencio, falta de contestacao, doacao para a SIMBAproduz ou permissao concedida
+a outro servidor nao constituem autorizacao. Um pedido de autorizacao nao e
+autorizacao.
+
+Pedidos devem ser feitos por um canal oficial da SIMBAproduz publicado em
+https://simbaproduz.com ou pelo item oficial da Oficina Steam. Apenas uma
+resposta escrita e expressa da SIMBAproduz e valida.
+
+4. Conteudo Independente de Jogadores
+
+Videos, capturas de tela, transmissoes, analises e outros conteudos
+independentes de jogadores nao tornam, por si so, um servidor monetizado sob
+esta licenca. Esta excecao nao se aplica quando o conteudo for controlado,
+encomendado, tiver receita compartilhada ou for operado para beneficio
+economico do servidor, operador ou Comunidade Relacionada.
+
+5. Redistribuicao e Representacao Proibidas
+
+Exceto quando esta licenca permitir expressamente, voce nao pode:
+
+a. reenviar, espelhar, vender, sublicenciar, redistribuir ou incluir a Obra
+Coberta em outro pacote;
+
+b. distribuir versoes modificadas ou pacotes derivados da Obra Coberta;
+
+c. remover ou alterar avisos de copyright, licenca, autoria ou atribuicao;
+
+d. apresentar a Obra Coberta como sua, como conteudo oficial de Project
+Zomboid ou como endossada pela SIMBAproduz; ou
+
+e. usar a Obra Coberta em violacao as regras de Project Zomboid, da Oficina
+Steam, da Valve, das plataformas aplicaveis ou da legislacao.
+
+Modificacao local privada para uso pessoal, nao comercial e nao distribuido e
+permitida. Nenhum direito de publicar ou redistribuir essa modificacao e
+concedido.
+
+6. Direitos das Plataformas e do Jogo
+
+Nada nesta licenca limita direitos que precisem ser concedidos a Valve, a The
+Indie Stone ou a suas afiliadas pelo Steam Subscriber Agreement, pelos Termos e
+Condicoes de Project Zomboid, pela Politica de Mods de Project Zomboid ou por
+outros termos obrigatorios das plataformas. Se um termo obrigatorio conflitar
+com esta licenca, ele prevalece somente na extensao minima exigida pelo
+conflito. Todos os demais termos continuam validos.
+
+7. Encerramento
+
+Esta licenca termina automaticamente em caso de violacao. Depois do
+encerramento, voce deve parar imediatamente de usar a Obra Coberta e remove-la
+de todos os servidores, modpacks, distribuicoes e sistemas sob seu controle.
+As secoes sobre propriedade, restricoes, isencoes e aplicacao continuam validas
+apos o encerramento.
+
+8. Ausencia de Garantia
+
+A OBRA COBERTA E FORNECIDA "NO ESTADO EM QUE SE ENCONTRA", SEM GARANTIAS
+EXPRESSAS OU IMPLICITAS. NA EXTENSAO MAXIMA PERMITIDA PELA LEI, A SIMBAproduz
+NAO SE RESPONSABILIZA POR RECLAMACOES, DANOS, PERDA DE DADOS, INTERRUPCAO DE
+SERVIDOR OU OUTRA RESPONSABILIDADE RESULTANTE DA OBRA COBERTA OU DE SEU USO.
+
+9. Idioma
+
+O texto em ingles acima e a versao principal. A traducao em portugues e
+fornecida para acessibilidade.
+
