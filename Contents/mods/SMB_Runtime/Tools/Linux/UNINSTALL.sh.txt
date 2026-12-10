@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 SCRIPT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-DRIVER="$SCRIPT_ROOT/Install-SMBRuntime.sh"
+DRIVER="$SCRIPT_ROOT/Remove-SMBRuntime.sh"
 if [[ ! -f "$DRIVER" ]]; then
-    DRIVER="$SCRIPT_ROOT/Install-SMBRuntime.sh.txt"
+    DRIVER="$SCRIPT_ROOT/Remove-SMBRuntime.sh.txt"
 fi
 exec bash "$DRIVER" uninstall "$@"

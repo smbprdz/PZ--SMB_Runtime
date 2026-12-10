@@ -1,5 +1,4 @@
 param(
-    [ValidateSet('Audit', 'Status', 'Install', 'Repair', 'Uninstall')]
     [string]$Action = 'Audit',
     [ValidateSet('Client', 'Dedicated')]
     [string]$Target = 'Client',
@@ -16,6 +15,11 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if (@('Audit', 'Status', 'Uninstall') -notcontains $Action) {
+    throw ('SMB Runtime is discontinued; nothing to install. This script only removes SMB Runtime: run ' +
+        'UNINSTALL.cmd (or Remove-SMBRuntime.ps1 -Action Uninstall). Refused action: ' + $Action +
+        '. Nothing was changed.')
+}
 
 $SMB_RUNTIME_GAME_APP_ID = '108600'
 $SMB_RUNTIME_BOOTSTRAP_SHA256 = 'E71976E5E9C41E57AD78185557BB96295DBC505D1198E7C421C536B2110C1EC5'
@@ -474,7 +478,7 @@ function Resolve-SMBRuntimeGameRoot {
         }
         elseif ($null -eq (Get-SMBRuntimeDedicatedLayout $explicit)) {
             throw ("Selected game root has no StartServer64.bat and no ProjectZomboidServer.bat: $explicit. " +
-                'What to do: run INSTALL.cmd -Target Dedicated -GameRoot with the folder that has StartServer64.bat ' +
+                'What to do: run UNINSTALL.cmd -Target Dedicated -GameRoot with the folder that has StartServer64.bat ' +
                 '(the Steam dedicated server, usually ...\steamapps\common\Project Zomboid Dedicated Server) ' +
                 'or the folder that has ProjectZomboidServer.bat. Nothing was changed.')
         }
@@ -513,7 +517,7 @@ function Resolve-SMBRuntimeGameRoot {
         }
         $listed = if ($candidates.Count -gt 0) { ' (' + ($candidates -join '; ') + ')' } else { '' }
         throw ("Steam discovery requires exactly one Project Zomboid dedicated server root; found=$($candidates.Count)$listed. " +
-            'What to do: run INSTALL.cmd -Target Dedicated -GameRoot with the server folder you start, ' +
+            'What to do: run UNINSTALL.cmd -Target Dedicated -GameRoot with the server folder you start, ' +
             'for the Steam dedicated server the folder that has StartServer64.bat. Nothing was changed.')
     }
     Assert-SMBRuntimeSafeExistingChain $candidates[0]
@@ -1715,6 +1719,178 @@ function Get-SMBRuntimeLauncherText {
         $OriginalText.Substring($index + $line.Length)
 }
 
+function Get-SMBRuntimeJsonLineValue {
+    param([AllowEmptyString()][string]$LineText)
+    $trimmed = $LineText.Trim()
+    if ($trimmed.EndsWith(',')) {
+        $trimmed = $trimmed.Substring(0, $trimmed.Length - 1).TrimEnd()
+    }
+    if ($trimmed.Length -lt 2 -or -not $trimmed.StartsWith('"') -or -not $trimmed.EndsWith('"')) {
+        return $null
+    }
+    try {
+        $parsed = ConvertFrom-SMBRuntimeJson -Text ('{"v":' + $trimmed + '}')
+        if ($null -ne $parsed -and $parsed.v -is [string]) {
+            return [string]$parsed.v
+        }
+    }
+    catch {
+        return $null
+    }
+    return $null
+}
+
+function Remove-SMBRuntimeOwnedJsonLines {
+    param(
+        [Parameter(Mandatory = $true)][byte[]]$Bytes,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$OwnedValues
+    )
+    $decoder = [Text.UTF8Encoding]::new($false, $false)
+    $lines = [Collections.Generic.List[byte[]]]::new()
+    $start = 0
+    for ($index = 0; $index -lt $Bytes.Length; $index++) {
+        if ($Bytes[$index] -eq 10) {
+            $lines.Add([byte[]]$Bytes[$start..$index])
+            $start = $index + 1
+        }
+    }
+    if ($start -lt $Bytes.Length) {
+        $lines.Add([byte[]]$Bytes[$start..($Bytes.Length - 1)])
+    }
+    $kept = [Collections.Generic.List[byte[]]]::new()
+    foreach ($line in $lines) {
+        $text = $decoder.GetString($line)
+        $value = Get-SMBRuntimeJsonLineValue -LineText $text
+        if ($null -eq $value -or -not ($OwnedValues -ccontains $value)) {
+            $kept.Add($line)
+            continue
+        }
+        if ($text.Trim().EndsWith(',')) {
+            continue
+        }
+        for ($back = $kept.Count - 1; $back -ge 0; $back--) {
+            $previous = $kept[$back]
+            $previousText = $decoder.GetString($previous)
+            if ([string]::IsNullOrWhiteSpace($previousText)) {
+                continue
+            }
+            if ($previousText.TrimEnd().EndsWith(',')) {
+                $comma = [Array]::LastIndexOf($previous, [byte]44)
+                if ($comma -le 0) {
+                    break
+                }
+                $kept[$back] = [byte[]]@($previous[0..($comma - 1)] +
+                    $(if ($comma + 1 -lt $previous.Length) { $previous[($comma + 1)..($previous.Length - 1)] } else { @() }))
+            }
+            break
+        }
+    }
+    $output = [Collections.Generic.List[byte]]::new()
+    foreach ($line in $kept) {
+        $output.AddRange($line)
+    }
+    return ,$output.ToArray()
+}
+
+function ConvertFrom-SMBRuntimeLauncherBytes {
+    param([Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $reader = [IO.StreamReader]::new([IO.MemoryStream]::new($Bytes), [Text.UTF8Encoding]::new($false), $true)
+    try {
+        return $reader.ReadToEnd()
+    }
+    finally {
+        $reader.Dispose()
+    }
+}
+
+function Get-SMBRuntimeUninstalledJsonBytes {
+    param(
+        [Parameter(Mandatory = $true)][byte[]]$Bytes,
+        [Parameter(Mandatory = $true)][string]$Text,
+        [Parameter(Mandatory = $true)][object]$State
+    )
+    $ownedVm = @(@($State.ownedAgents) + @($State.runtimeProperties) + @($State.bridgeAgents) |
+        ForEach-Object { [string]$_ })
+    $ownedClasspath = @($State.ownedClasspathEntries | ForEach-Object { [string]$_ })
+    $expected = ConvertFrom-SMBRuntimeJson -Text $Text
+    $expected.vmArgs = @(@($expected.vmArgs) | Where-Object { -not ($ownedVm -ccontains [string]$_) })
+    $expected.classpath = @(@($expected.classpath) | Where-Object { -not ($ownedClasspath -ccontains [string]$_) })
+    $expectedCompact = $expected | ConvertTo-Json -Depth 32 -Compress
+    $lineBytes = Remove-SMBRuntimeOwnedJsonLines -Bytes $Bytes -OwnedValues @($ownedVm + $ownedClasspath)
+    $mode = 'lines'
+    try {
+        $lineCompact = ConvertFrom-SMBRuntimeJson -Text (ConvertFrom-SMBRuntimeLauncherBytes -Bytes $lineBytes) |
+            ConvertTo-Json -Depth 32 -Compress
+    }
+    catch {
+        $lineCompact = $null
+    }
+    if ($lineCompact -cne $expectedCompact) {
+        $lineBytes = [Text.UTF8Encoding]::new($false).GetBytes(($expected | ConvertTo-Json -Depth 32) +
+            [Environment]::NewLine)
+        $mode = 'rewritten'
+    }
+    return [ordered]@{ bytes = $lineBytes; compact = $expectedCompact; mode = $mode }
+}
+
+function Test-SMBRuntimeLauncherJsonReadable {
+    param([AllowEmptyString()][string]$Text)
+    try {
+        $value = ConvertFrom-SMBRuntimeJson -Text $Text
+        return $null -ne $value -and $null -ne $value.PSObject.Properties['vmArgs'] -and
+            $null -ne $value.PSObject.Properties['classpath'] -and
+            $null -ne $value.vmArgs -and $null -ne $value.classpath
+    }
+    catch {
+        return $false
+    }
+}
+
+function Restore-SMBRuntimeUnreadableLauncher {
+    param(
+        [Parameter(Mandatory = $true)][string]$LauncherPath,
+        [Parameter(Mandatory = $true)][string]$ReceiptPathValue,
+        [Parameter(Mandatory = $true)][string]$BackupRootValue,
+        [Parameter(Mandatory = $true)][byte[]]$LauncherBytes
+    )
+    $failure = 'ProjectZomboid64.json is unreadable and there is no verified SMB Runtime backup of it. What to do: in ' +
+        'Steam, right-click Project Zomboid, Properties, Installed Files, Verify integrity of game files, then run ' +
+        'UNINSTALL.cmd again. Nothing was changed.'
+    if (-not (Test-Path -LiteralPath $ReceiptPathValue -PathType Leaf)) {
+        throw $failure
+    }
+    try {
+        $value = ConvertFrom-SMBRuntimeJson -Text ([IO.File]::ReadAllText($ReceiptPathValue))
+        $backup = Get-SMBRuntimeFullPath ([string]$value.baselineBackup)
+        $allowed = Get-SMBRuntimeFullPath $BackupRootValue
+        $valid = [string]$value.schema -eq 'smb-runtime-target-receipt-v1' -and
+            [string]$value.target -eq 'Client' -and
+            (Get-SMBRuntimeFullPath ([string]$value.launcher)).Equals(
+                (Get-SMBRuntimeFullPath $LauncherPath), [StringComparison]::OrdinalIgnoreCase) -and
+            $backup.StartsWith($allowed + '\', [StringComparison]::OrdinalIgnoreCase) -and
+            (Test-Path -LiteralPath $backup -PathType Leaf) -and
+            (Get-SMBRuntimeSha256 $backup) -eq ([string]$value.baselineLauncherSha256).ToUpperInvariant()
+    }
+    catch {
+        $valid = $false
+    }
+    if (-not $valid -or -not (Test-SMBRuntimeLauncherJsonReadable -Text ([IO.File]::ReadAllText($backup)))) {
+        throw $failure
+    }
+    $audit = Get-SMBRuntimeActiveProcessAudit
+    if (-not [string]::IsNullOrWhiteSpace([string]$audit.error)) {
+        throw "Unable to audit active Java processes safely: $($audit.error)"
+    }
+    if (@($audit.processIds).Count -gt 0) {
+        throw "Close Project Zomboid before Uninstall. Active PID(s): $(@($audit.processIds) -join ',')"
+    }
+    $saved = Join-Path $allowed ([DateTimeOffset]::Now.ToString('yyyyMMdd-HHmmss-fff') + '-unreadable-' +
+        (Split-Path -Leaf $LauncherPath))
+    Set-SMBRuntimeBytesAtomic -PathValue $saved -Bytes $LauncherBytes
+    Set-SMBRuntimeBytesAtomic -PathValue $LauncherPath -Bytes ([IO.File]::ReadAllBytes($backup))
+    return $saved
+}
+
 function Get-SMBRuntimeActiveProcessAudit {
     $ids = [Collections.Generic.HashSet[int]]::new()
     Get-Process -Name 'ProjectZomboid64' -ErrorAction SilentlyContinue |
@@ -2671,7 +2847,8 @@ function Get-SMBRuntimeReceipt {
         [string]$ExpectedCoreRoot = '',
         [string]$ExpectedCoreSha256 = '',
         [long]$ExpectedReleaseSequence = -1,
-        [switch]$AllowCoreUpdate
+        [switch]$AllowCoreUpdate,
+        [switch]$AllowMissingCoreRoot
     )
     if (-not (Test-Path -LiteralPath $ReceiptPath -PathType Leaf)) {
         return $null
@@ -2817,10 +2994,12 @@ function Get-SMBRuntimeReceipt {
             return $null
         }
         $coreRootValue = Get-SMBRuntimeFullPath ([string]$value.coreRoot)
-        if (-not (Test-Path -LiteralPath $coreRootValue -PathType Container)) {
+        if (Test-Path -LiteralPath $coreRootValue -PathType Container) {
+            Assert-SMBRuntimeSafeExistingChain $coreRootValue
+        }
+        elseif (-not $AllowMissingCoreRoot) {
             return $null
         }
-        Assert-SMBRuntimeSafeExistingChain $coreRootValue
         if (-not [string]::IsNullOrWhiteSpace($ExpectedCoreRoot) -and
                 -not $coreRootValue.Equals((Get-SMBRuntimeFullPath $ExpectedCoreRoot),
                     [StringComparison]::OrdinalIgnoreCase)) {
@@ -2866,8 +3045,10 @@ function Get-SMBRuntimeReceipt {
         } else {
             ([string]$value.coreJarSha256).ToUpperInvariant()
         }
-        if (-not (Test-Path -LiteralPath $coreJarValue -PathType Leaf) -or
-                (Get-SMBRuntimeSha256 $coreJarValue) -ne $expectedCoreFileHash) {
+        $coreJarPresent = Test-Path -LiteralPath $coreJarValue -PathType Leaf
+        if (($coreJarPresent -or -not $AllowMissingCoreRoot) -and
+                (-not $coreJarPresent -or
+                    (Get-SMBRuntimeSha256 $coreJarValue) -ne $expectedCoreFileHash)) {
             return $null
         }
         if ((Get-SMBRuntimeSha256 $ExpectedLauncher) -ne
@@ -2887,7 +3068,8 @@ function Get-SMBRuntimeReceiptGameRoot {
         [Parameter(Mandatory = $true)][string]$ReceiptPath,
         [Parameter(Mandatory = $true)][string]$ExpectedTarget,
         [Parameter(Mandatory = $true)][string[]]$LauncherNames,
-        [Parameter(Mandatory = $true)][string]$StateRootValue
+        [Parameter(Mandatory = $true)][string]$StateRootValue,
+        [switch]$AllowMissingCoreRoot
     )
     if (-not (Test-Path -LiteralPath $ReceiptPath -PathType Leaf)) {
         return $null
@@ -2936,7 +3118,7 @@ function Get-SMBRuntimeReceiptGameRoot {
         }
         $strict = Get-SMBRuntimeReceipt -ReceiptPath $ReceiptPath `
             -ExpectedTarget $ExpectedTarget -ExpectedLauncher $expected `
-            -StateRootValue $StateRootValue
+            -StateRootValue $StateRootValue -AllowMissingCoreRoot:$AllowMissingCoreRoot
         if ($null -eq $strict) {
             return $null
         }
@@ -3230,7 +3412,7 @@ $gameRootCandidate = $GameRoot
 if ([string]::IsNullOrWhiteSpace($gameRootCandidate)) {
     $gameRootCandidate = Get-SMBRuntimeReceiptGameRoot -ReceiptPath $receiptPath `
         -ExpectedTarget $Target -LauncherNames $launcherNames `
-        -StateRootValue $stateRootFull
+        -StateRootValue $stateRootFull -AllowMissingCoreRoot:($Action -eq 'Uninstall')
 }
 $gameRootFull = Resolve-SMBRuntimeGameRoot -ExplicitRoot $gameRootCandidate `
     -TargetValue $Target
@@ -3291,7 +3473,7 @@ if ($null -ne $runtimeRootFull -and
     if (-not [string]::IsNullOrWhiteSpace($gameParent) -and
             (Split-Path -Leaf $gameParent).Equals('common', [StringComparison]::OrdinalIgnoreCase)) {
         $candidateInstaller = Join-Path (Split-Path -Parent $gameParent) ('workshop\content\' +
-            $SMB_RUNTIME_GAME_APP_ID + '\' + $itemName + '\mods\SMB_Runtime\Tools\Windows\INSTALL.cmd')
+            $SMB_RUNTIME_GAME_APP_ID + '\' + $itemName + '\mods\SMB_Runtime\Tools\Windows\UNINSTALL.cmd')
         if ((Test-Path -LiteralPath $candidateInstaller -PathType Leaf) -and
                 -not (Test-SMBRuntimePathOverlap -FirstPath $gameRootFull -SecondPath $candidateInstaller)) {
             $libraryInstaller = Get-SMBRuntimeFullPath $candidateInstaller
@@ -3305,20 +3487,22 @@ if ($null -ne $runtimeRootFull -and
             $libraryCommand + '.'
     }
     else {
-        'What to do: run INSTALL.cmd' + $targetCommandOption + ' -GameRoot "' + $gameRootFull +
+        'What to do: run UNINSTALL.cmd' + $targetCommandOption + ' -GameRoot "' + $gameRootFull +
             '" from Tools\Windows inside the SMB Runtime copy that Steam downloaded for the game, in your ' +
             'Steam library: ...\steamapps\workshop\content\' + $SMB_RUNTIME_GAME_APP_ID + '\' + $itemName +
-            '\mods\SMB_Runtime\Tools\Windows. If that folder does not exist, subscribe to SMB Runtime in ' +
-            'Steam on this computer and wait for the download.'
+            '\mods\SMB_Runtime\Tools\Windows. If there is no such copy on this computer, copy the whole ' +
+            'SMB_Runtime mod folder (' + $runtimeRootFull + ') to a folder outside ' + $gameRootFull +
+            ' and run Tools\Windows\UNINSTALL.cmd' + $targetCommandOption + ' -GameRoot "' + $gameRootFull +
+            '" from that copy.'
     }
-    throw ('This INSTALL.cmd is inside the game or server folder it would change: the SMB Runtime copy in ' +
-        $runtimeRootFull + ' is inside ' + $gameRootFull + '. Setup must run from a copy outside that folder. ' +
+    throw ('This UNINSTALL.cmd is inside the game or server folder it would change: the SMB Runtime copy in ' +
+        $runtimeRootFull + ' is inside ' + $gameRootFull + '. The removal must run from a copy outside that folder. ' +
         $whatToDo + ' Nothing was changed.')
 }
 if (Test-SMBRuntimePathOverlap -FirstPath $stateRootFull -SecondPath $gameRootFull) {
     throw ('StateRoot must remain outside the game and Workshop mod roots. The SMB Runtime state folder (' +
         $stateRootFull + ') and the game folder (' + $gameRootFull + ') are inside one another. ' +
-        'What to do: run INSTALL.cmd' + $targetCommandOption + ' without -StateRoot, or give -StateRoot a ' +
+        'What to do: run UNINSTALL.cmd' + $targetCommandOption + ' without -StateRoot, or give -StateRoot a ' +
         'folder outside the game folder. Nothing was changed.')
 }
 if ($stableRootRelocated -and
@@ -3332,7 +3516,7 @@ if ($null -ne $runtimeRootFull -and
         (Test-SMBRuntimePathOverlap -FirstPath $stateRootFull -SecondPath $runtimeRootFull)) {
     throw ('StateRoot must remain outside the game and Workshop mod roots. The SMB Runtime state folder (' +
         $stateRootFull + ') and the SMB Runtime mod folder (' + $runtimeRootFull + ') are inside one ' +
-        'another. What to do: run INSTALL.cmd' + $targetCommandOption + ' without -StateRoot, or give ' +
+        'another. What to do: run UNINSTALL.cmd' + $targetCommandOption + ' without -StateRoot, or give ' +
         '-StateRoot a folder outside the SMB Runtime mod folder. Nothing was changed.')
 }
 
@@ -3418,6 +3602,15 @@ $bridgeFiles = @(@($stableBridgeDll, $stableBridgeJar) | Where-Object {
 $launcherBeforeBytes = [IO.File]::ReadAllBytes($launcher)
 $launcherBeforeHash = Get-SMBRuntimeSha256 $launcher
 $launcherText = [IO.File]::ReadAllText($launcher)
+$unreadableLauncherSaved = $null
+if ($Action -eq 'Uninstall' -and $launcherFormat -eq 'json' -and
+        -not (Test-SMBRuntimeLauncherJsonReadable -Text $launcherText)) {
+    $unreadableLauncherSaved = Restore-SMBRuntimeUnreadableLauncher -LauncherPath $launcher `
+        -ReceiptPathValue $receiptPath -BackupRootValue $backupRoot -LauncherBytes $launcherBeforeBytes
+    $launcherBeforeBytes = [IO.File]::ReadAllBytes($launcher)
+    $launcherBeforeHash = Get-SMBRuntimeSha256 $launcher
+    $launcherText = [IO.File]::ReadAllText($launcher)
+}
 $launcherState = Get-SMBRuntimeLauncherState -Text $launcherText -Format $launcherFormat `
     -DesiredAgent $agentArgument -DesiredMode $modeArgument -DesiredGame $gameArgument `
     -OwnedAgentPaths $ownedAgentPaths `
@@ -3528,7 +3721,8 @@ $receipt = Get-SMBRuntimeReceipt -ReceiptPath $receiptPath -ExpectedTarget $Targ
     -ExpectedStableSha256 ([string]$bundle.bootstrapSha256) `
     -ExpectedCoreRoot ([string]$bundle.coreRoot) `
     -ExpectedCoreSha256 ([string]$bundle.coreJarSha256) `
-    -ExpectedReleaseSequence $expectedReceiptReleaseSequence -AllowCoreUpdate
+    -ExpectedReleaseSequence $expectedReceiptReleaseSequence -AllowCoreUpdate `
+    -AllowMissingCoreRoot:($Action -eq 'Uninstall')
 $companionReceiptSource = if ($null -ne $receipt) { $receipt } elseif ($companionInitial.Count -gt 0) {
     Get-SMBRuntimeReceiptCompanionSource -ReceiptPathValue $receiptPath `
         -GameRootValue $gameRootFull -AllowedBackupRoot (Get-SMBRuntimeFullPath $backupRoot)
@@ -3623,7 +3817,7 @@ if ($null -eq $receipt -and [bool]$launcherState.installedExact) {
 }
 if ((Test-Path -LiteralPath $receiptPath) -and $null -eq $receipt -and
         @($targetRootConflict.releasedGameRoots).Count -eq 0) {
-    $warnings.Add('The target receipt exists but is invalid. Run Repair or Uninstall with an explicit GameRoot.')
+    $warnings.Add('The target receipt exists but is invalid. Run UNINSTALL.cmd with an explicit -GameRoot.')
 }
 foreach ($releasedRoot in @($targetRootConflict.releasedGameRoots)) {
     $warnings.Add('SMB Runtime was registered for ' + $releasedRoot +
@@ -3756,6 +3950,7 @@ $result['windowsCodePage'] = [ordered]@{
     refusal = $pathRefusal
     refusalMessage = ''
 }
+$result['unreadableLauncherSaved'] = $unreadableLauncherSaved
 $result['bootstrapFolder'] = [ordered]@{
     path = $stableRoot
     relocated = [bool]$stableRootRelocated
@@ -3833,10 +4028,10 @@ if (($Action -eq 'Install' -or $Action -eq 'Repair') -and
     $refusalMessage = switch ($bridgeRefusal) {
         'zombiebuddy_present' {
             if ($Target -eq 'Client') {
-                'ZombieBuddy is installed in this game, and the 3D mods option is only for the private SIMBAproduz 3D mods pack. Players who use Viewpoint with ZombieBuddy do not need it: keep ZombieBuddy and run INSTALL.cmd -Mods3D Off. Nothing was changed.'
+                'ZombieBuddy is installed in this game, and the 3D mods option is only for the private SIMBAproduz 3D mods pack. Players who use Viewpoint with ZombieBuddy do not need it: keep ZombieBuddy and run UNINSTALL.cmd -Mods3D Off. Nothing was changed.'
             }
             else {
-                'ZombieBuddy is in the server start line, and the server bridge is only for the private SIMBAproduz 3D mods pack. Keep ZombieBuddy and run INSTALL.cmd -Target Dedicated -InstrumentBridge Off. Nothing was changed.'
+                'ZombieBuddy is in the server start line, and the server bridge is only for the private SIMBAproduz 3D mods pack. Keep ZombieBuddy and run UNINSTALL.cmd -Target Dedicated -InstrumentBridge Off. Nothing was changed.'
             }
         }
         default { 'The SMB Runtime bridge files in the Workshop package failed verification (' + (@($bridgeSource.errors) -join ', ') + '). Nothing was changed.' }
@@ -3856,7 +4051,7 @@ if (($Action -eq 'Install' -or $Action -eq 'Repair') -and
     $pathWhatToDo = if ($gamePathOutside) {
         'What to do: move the Steam library that holds Project Zomboid to a folder whose path has no ' +
             'accented letters or letters from other alphabets (Steam, Settings, Storage), then run ' +
-            'INSTALL.cmd again.'
+            'UNINSTALL.cmd again.'
     }
     else {
         'What to do: send this message to SIMBAproduz on the SMB Runtime Workshop page.'
@@ -3892,7 +4087,7 @@ if ([bool]$targetRootConflict.conflict) {
     throw ('SMB Runtime is already installed for another Project Zomboid folder: ' + $otherRoot +
         '. It manages one ' + $(if ($Target -eq 'Dedicated') { 'server' } else { 'game' }) +
         ' folder per Windows user, and that folder still has its start file. What to do: remove SMB Runtime ' +
-        'from that folder first with ' + $uninstallCommand + ', then run INSTALL.cmd again. ' +
+        'from that folder first with ' + $uninstallCommand + ', then run UNINSTALL.cmd again. ' +
         'Nothing was changed.')
 }
 if (@($foreignSmbAgents).Count -gt 0) {
@@ -4313,6 +4508,9 @@ try {
     }
     else {
         $exactBytes = $null
+        $uninstalled = if ($launcherFormat -eq 'json') {
+            Get-SMBRuntimeUninstalledJsonBytes -Bytes $launcherBeforeBytes -Text $launcherText -State $launcherState
+        } else { $null }
         if ($null -ne $receipt -and
                 ([string]$receipt.managedLauncherSha256).ToUpperInvariant() -eq $launcherBeforeHash) {
             $candidate = Get-SMBRuntimeFullPath ([string]$receipt.baselineBackup)
@@ -4331,7 +4529,10 @@ try {
                 if (@($candidateState.ownedAgents).Count -eq 0 -and
                         @($candidateState.bridgeAgents).Count -eq 0 -and
                         @($candidateState.ownedClasspathEntries).Count -eq 0 -and
-                        @($candidateState.runtimeProperties).Count -eq 0) {
+                        @($candidateState.runtimeProperties).Count -eq 0 -and
+                        ($null -eq $uninstalled -or
+                            ((ConvertFrom-SMBRuntimeJson -Text $candidateText) |
+                                ConvertTo-Json -Depth 32 -Compress) -ceq $uninstalled.compact)) {
                     $exactBytes = [IO.File]::ReadAllBytes($candidate)
                 }
             }
@@ -4349,6 +4550,11 @@ try {
         if ($null -ne $exactBytes) {
             Set-SMBRuntimeBytesAtomic -PathValue $launcher -Bytes $exactBytes
             $result.exactBaselineRestored = $true
+        }
+        elseif ($null -ne $uninstalled) {
+            Set-SMBRuntimeBytesAtomic -PathValue $launcher -Bytes $uninstalled.bytes
+            $result.surgicalRemoval = $true
+            $result['surgicalMode'] = $uninstalled.mode
         }
         else {
             $cleanBytes = [Text.UTF8Encoding]::new($false).GetBytes($cleanLauncherText)

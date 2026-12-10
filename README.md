@@ -5,11 +5,12 @@
 <h1 align="center">SMB Runtime</h1>
 
 <p align="center">
-  The Java loader behind the SIMBAproduz mods for Project Zomboid Build 42.
+  Discontinued. The SIMBAproduz mods for Project Zomboid Build 42 now load their Java part through ZombieBuddy.
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.7.9-ff1b8d">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.8.0-ff1b8d">
+  <img alt="Status" src="https://img.shields.io/badge/status-discontinued-8a8a8a">
   <img alt="Game" src="https://img.shields.io/badge/Project%20Zomboid-B42-3a3a3a">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-2fb4ff">
   <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3771291698"><img alt="Steam Workshop" src="https://img.shields.io/badge/Steam%20Workshop-3771291698-1b2838"></a>
@@ -17,121 +18,127 @@
 
 ---
 
-## What it is
+## What happened
 
-Project Zomboid only supports Lua mods. Some things a mod needs can't be done from Lua, so a few of my mods
-also ship a small Java part. SMB Runtime is what loads that Java part into the game.
+SMB Runtime was the Java loader behind seven of my mods: SMB SHADOW, SMB Tattoo, SMB BODY, SMB GORE, SMB Manager,
+SMB SIDE B and SMB DREAD. In December 2026 people pointed out real problems with it: the code was closed, signed
+updates ran without asking the player, and everything rested on one key with no way to revoke it. Opening the code
+fixed only the first one.
 
-These mods need it: **SMB GORE**, **SMB BODY**, **SMB SHADOW**, **SMB Tattoo** and **SMB Manager**.
-Everything else I publish is plain Lua and doesn't touch it.
+So I stopped. Those seven mods now load their Java part through
+[ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853), the open loader the community
+already uses, which asks the player to approve each mod's Java before it runs. SMB Runtime is no longer needed by any
+of them.
 
-> **Java mods are not sandboxed.** A Java mod runs with the same access as the game itself. Read
-> [A Note on Java Mods and Modding](https://projectzomboid.com/blog/news/2026/10/a-note-on-java-mods-and-modding/)
-> from The Indie Stone before you install any Java mod, this one included. This repository exists so you don't have
-> to take my word for anything: the full source is here and you can rebuild every file yourself.
+Where the code is:
 
-## What it does on your PC
+- **Open on GitHub:** SMB SHADOW, SMB Tattoo, SMB BODY, SMB GORE and SMB Manager.
+- **Not open yet:** SMB SIDE B and SMB DREAD (both unlisted on the Workshop). They left SMB Runtime too, but their
+  code has not been opened.
 
-1. **`INSTALL.cmd`** (in `Contents/mods/SMB_Runtime/Tools/Windows`) adds the Runtime start lines to
-   `ProjectZomboid64.json` in your game folder and copies the bootstrap jar to
-   `%LOCALAPPDATA%\SIMBAproduz\SMB_Runtime` (or a folder under `ProgramData` when your Windows user name has
-   non-English letters), after checking its SHA-256. It keeps a backup of your original file there.
-2. **When the game starts**, the bootstrap checks the Ed25519 signature of the core before loading it, and refuses
-   an older core than the one it already accepted.
-3. **The core** loads only Java modules signed with the same release key, and patches the game only on the game
-   versions it was built for (listed in `source/Development/game-profiles.json`).
-4. **`UNINSTALL.cmd`** puts your original `ProjectZomboid64.json` back. Run it before you unsubscribe.
+Version 0.8.0 is the last one. It has **no Java code at all**. It only keeps the tools that remove SMB Runtime from your
+game and a short notice on the main menu that explains how.
 
-The Runtime has **no network code**. It only reads files that are already on your PC.
+## Remove it
 
-## Known limits
+Your saves are not affected.
 
-Straight answers to the questions people asked:
+**Windows players**
 
-- **Updates run without asking.** When I update a signed module on the Workshop, it runs the next time you open the
-  game. There is no prompt yet.
-- **One release key.** The public key is built into the bootstrap. There is no revocation mechanism yet.
-- **The signature only proves a file came from me.** It doesn't prove the code is safe. The source below is how you
-  check that.
-- **Old license file.** `Contents/` is a byte-for-byte copy of the Workshop item, so it still carries the older
-  SIMBAproduz Community Use License. This repository is GPL-3.0, and the next Workshop update replaces that file.
+1. Close Project Zomboid.
+2. In the SMB Runtime folder that Steam downloaded, open `Tools\Windows` and double-click `UNINSTALL.cmd`:
+   `...\steamapps\workshop\content\108600\3771291698\mods\SMB_Runtime\Tools\Windows\UNINSTALL.cmd`.
+   The notice on the main menu shows the exact folder and has a button that opens it.
+3. Wait for `[OK]`. Only the lines SMB Runtime added to `ProjectZomboid64.json` are removed; everything else in it
+   stays, including changes made after the setup by a game update, another mod or you. If nothing changed since the
+   setup, you get your original file back byte for byte. The start files in `%LOCALAPPDATA%\SIMBAproduz\SMB_Runtime`
+   are gone. What stays there is only backup copies of your old
+   `ProjectZomboid64.json`; you can delete that folder now if you want.
+4. Unsubscribe from SMB Runtime on Steam.
 
-## Verify it yourself
+**Dedicated servers** (stop the server first)
 
-Every binary in `Contents/` can be rebuilt from `source/` and comes out **byte-for-byte identical**:
+- Windows: `UNINSTALL.cmd -Target Dedicated` from `Tools\Windows` (add `-GameRoot "<server folder>"` if needed).
+- Linux: `bash UNINSTALL.sh.txt --game-root /path/to/server` from `Tools/Linux`.
+- Then remove `SMB_Runtime` from `Mods=` and `3771291698` from `WorkshopItems=`.
 
-| File in `Contents/mods/SMB_Runtime/42/media/java/` | SHA-256 | Built by |
-|---|---|---|
-| `core/SMB_Runtime-core.jar` | `99C3D30A09E92E40E099AC207A61DA7B320860E0CBDE39CD0166CB4C955D0BEF` | `source/Tools/Build-SMBRuntime.ps1` |
-| `client/SMB_Runtime-agent.jar` (same file as the core) | `99C3D30A09E92E40E099AC207A61DA7B320860E0CBDE39CD0166CB4C955D0BEF` | `source/Tools/Build-SMBRuntime.ps1` |
-| `bootstrap/SMB_Runtime-bootstrap.jar` | `E71976E5E9C41E57AD78185557BB96295DBC505D1198E7C421C536B2110C1EC5` | `source/Tools/Build-SMBRuntimeBootstrap.ps1` |
-| `instrument/SMB_Runtime-instrument.dll` | `31CF7AF0696EAD5B3676AADCAA211C71A48CE7B6A0B826F71A9AEB7FCD5A7090` | `source/Tools/Build-SMBRuntimeInstrumentBridge.ps1` |
-| `instrument/SMB_Runtime-instrument.jar` | `5750F47927868A1F6ED9BEF2161BC7DA799EEB13756DD651374BBBA265377E5D` | `source/Tools/Build-SMBRuntimeInstrumentBridge.ps1` |
+## If you unsubscribe without running UNINSTALL
 
-**What you need**
+The game still opens. Setup never pointed the game at the Workshop folder: it copied a small start file to
+`%LOCALAPPDATA%\SIMBAproduz\SMB_Runtime\bootstrap` (or `C:\ProgramData\SIMBAproduz-SMB_Runtime-<id>\bootstrap` when the
+Windows user name has accented letters) and the start lines in `ProjectZomboid64.json` point at that copy. When the
+Runtime files are gone, the copy finds nothing to load and the game starts normally.
 
-- Windows with PowerShell 7
-- [Microsoft Build of OpenJDK](https://learn.microsoft.com/java/openjdk/download) 25.0.4
-- [Zig](https://ziglang.org/download/) 0.17.0 (only for the native bridge)
-- ASM 9.9.1 (`asm`, `asm-tree`) and ASM Commons 9.8 from Maven Central. The build script checks the SHA-256 of each one.
-- For the core: the `projectzomboid.jar` of each game version the core supports. The Steam build ids and SHA-256 of
-  all five are in `source/Development/game-profiles.json`.
+The start lines stay in `ProjectZomboid64.json` until you remove them. To do that, subscribe again, run `UNINSTALL.cmd`
+and unsubscribe. **Do not delete that `SIMBAproduz` folder by hand while the lines are still there**: without the copy,
+Java refuses to start and the game closes right away.
 
-**Commands** (from the repository root)
+This was tested before release on Build 42.22.2, with the game's own Java, with the real Steam launcher and with a
+full game start up to the world: version 0.8.0 in place of the Workshop item, and the Workshop item missing entirely,
+both start the game, for players and for Windows dedicated servers. A Linux server uses the same start file and the
+same Java code; it was not tested on a Linux machine.
 
-```powershell
-# Bootstrap
-.\source\Tools\Build-SMBRuntimeBootstrap.ps1 -Version 0.7.0 `
-  -PublicKeyBase64 'MCowBQYDK2VwAyEAD7RrtLJBNu2hs843ZJ85vhLLARQ0Ld3CnjxOb/GjpEQ=' `
-  -JdkRoot '<jdk-25.0.4>' -OutputJar .\out\SMB_Runtime-bootstrap.jar -ReportPath .\out\bootstrap.json
+## What 0.8.0 contains
 
-# Native bridge (DLL + jar)
-.\source\Tools\Build-SMBRuntimeInstrumentBridge.ps1 -Version 0.6.3 `
-  -JdkRoot '<jdk-25.0.4>' -ZigRoot '<zig-0.17.0>' -OutputRoot .\out\bridge
-
-# Core
-.\source\Tools\Build-SMBRuntime.ps1 -Version 0.7.9 `
-  -GameRoot '<Project Zomboid 42.22.2 folder>' -JdkRoot '<jdk-25.0.4>' -OutputRoot .\out\core `
-  -AsmJar '<asm-9.9.1.jar>' -AsmTreeJar '<asm-tree-9.9.1.jar>' -AsmCommonsJar '<asm-commons-9.8.jar>' `
-  -ProfileGameJars @('<42.20.4 jar>', '<42.21 jar>', '<42.22.2 jar>', '<42.23.0 RC1 jar>', '<42.23.0 RC2 jar>') `
-  -BridgeJar .\Contents\mods\SMB_Runtime\42\media\java\instrument\SMB_Runtime-instrument.jar
-
-# Compare
-Get-FileHash .\out\SMB_Runtime-bootstrap.jar, .\out\bridge\*.dll, .\out\bridge\*.jar, .\out\core\SMB_Runtime-core.jar
+```
+Contents/mods/SMB_Runtime/
+  42/mod.info, icon, poster, preview
+  42/media/lua/client/SMB_RuntimeClient.lua   the main menu notice (once per game start)
+  42/media/lua/server/SMB_RuntimeServer.lua   one line in the server console with the removal steps
+  42/media/lua/shared/Translate/<19 languages> the notice text
+  Tools/Windows/UNINSTALL.cmd                  removal for Windows players and Windows servers
+  Tools/Windows/Remove-SMBRuntime.ps1          the script UNINSTALL.cmd runs
+  Tools/Linux/UNINSTALL.sh.txt                 removal for Linux servers
+  Tools/Linux/Remove-SMBRuntime.sh.txt         the script UNINSTALL.sh.txt runs
+  Tools/Windows/LEIA-ME - README.txt           the steps for players and Windows servers (English and Portuguese)
+  Tools/Linux/LEIA-ME - README.txt             the steps for Linux servers (English and Portuguese)
+  LICENSES/GPL-3.0.txt
+  common/media/lua/shared/SMB_RuntimeCommon.lua
 ```
 
-## Release key
+The two removal scripts are the 0.7.9 setup scripts (`Install-SMBRuntime.ps1` and `Install-SMBRuntime.sh.txt`),
+renamed to `Remove-SMBRuntime` and limited to removal: they only accept `Uninstall` and `Status` (and `Audit` on
+Windows), and refuse `Install` and `Repair` with "SMB Runtime is discontinued; nothing to install". The setup code
+that is still inside them can no longer be reached. The Windows one also has these changes:
 
-| | |
+- `UNINSTALL.cmd` still recognizes your setup now that the Runtime's own files are gone from the Workshop item.
+- It removes only the lines SMB Runtime added and keeps the rest of the current `ProjectZomboid64.json`. The 0.7.9
+  removal could also drop the `-Doshi.util.wmi.timeout=5000` line when the file had changed after the setup, even if
+  that line came from somewhere else. The setup's backup copy is used only when it has exactly the same content as
+  the current file without the Runtime lines, or when the current file cannot be read at all.
+
+## The code that ran until 0.7.9
+
+`source/` is the full source of the last Java version (0.7.9): the bootstrap, the core, the native bridge, the release
+signer, the tests and the build scripts. It stays here so anyone can check what ran on their PC. The binaries it
+rebuilds byte for byte are in the previous commit (`SMB Runtime 0.7.9`), with the hashes and build commands in that
+commit's README.
+
+| File (0.7.9) | SHA-256 |
 |---|---|
-| Key id | `smb-runtime-release-1` |
-| Algorithm | Ed25519 |
-| Public key (X.509, Base64) | `MCowBQYDK2VwAyEAD7RrtLJBNu2hs843ZJ85vhLLARQ0Ld3CnjxOb/GjpEQ=` |
-| SHA-256 of the public key | `2EE361AB5B05C88578EB826FC27DAE09AE05B7D1BF424DA0DBF39DF6676A8ADF` |
+| `core/SMB_Runtime-core.jar` and `client/SMB_Runtime-agent.jar` | `99C3D30A09E92E40E099AC207A61DA7B320860E0CBDE39CD0166CB4C955D0BEF` |
+| `bootstrap/SMB_Runtime-bootstrap.jar` | `E71976E5E9C41E57AD78185557BB96295DBC505D1198E7C421C536B2110C1EC5` |
+| `instrument/SMB_Runtime-instrument.dll` | `31CF7AF0696EAD5B3676AADCAA211C71A48CE7B6A0B826F71A9AEB7FCD5A7090` |
+| `instrument/SMB_Runtime-instrument.jar` | `5750F47927868A1F6ED9BEF2161BC7DA799EEB13756DD651374BBBA265377E5D` |
 
-The private key never leaves my machine and is not in this repository. The signing tool is in
-`source/Development/signing`; it asks for the key password when it runs and stores nothing.
+The release key (`smb-runtime-release-1`, Ed25519, public key
+`MCowBQYDK2VwAyEAD7RrtLJBNu2hs843ZJ85vhLLARQ0Ld3CnjxOb/GjpEQ=`) signs nothing anymore. No new core or module will
+ever be published for SMB Runtime.
 
 ## What's in each folder
 
 ```
-Contents/                      exactly what the Steam Workshop delivers (same bytes)
-  mods/SMB_Runtime/42/           the mod the game loads: Lua, translations and the signed Java files
-  mods/SMB_Runtime/Tools/        INSTALL / UNINSTALL for Windows, and the Linux version for dedicated servers
-source/
-  Development/bootstrap/         the bootstrap: checks the core signature, then hands over
-  Development/java/              the core: module discovery, signature checks, class patching (ASM)
-  Development/instrument/        the native bridge: one C file (211 lines) plus a small jar
-  Development/signing/           the release signer
-  Development/tests/             tests and test fixtures
-  Development/game-profiles.json the game versions the core is built for
-  Tools/                         the three build scripts above
+Contents/      exactly what the Steam Workshop delivers for 0.8.0
+source/        the source of the last Java version (0.7.9), kept for audit
 ```
 
 ## License
 
-[GPL-3.0](LICENSE). Third-party code: [ASM](https://asm.ow2.io/) (BSD-3-Clause), see
+[GPL-3.0](LICENSE). Third-party code in `source/`: [ASM](https://asm.ow2.io/) (BSD-3-Clause), see
 `source/Development/THIRD-PARTY-NOTICES.md`.
+
+The SIMBAproduz Community Use License that came with older versions (and is still in the 0.7.9 commit) was withdrawn.
+Everything here is GPL-3.0.
 
 ---
 

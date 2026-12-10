@@ -2,13 +2,13 @@
 setlocal EnableExtensions DisableDelayedExpansion
 title SMB Runtime Removal
 
-set "SMB_RUNTIME_SCRIPT=%~dp0Install-SMBRuntime.ps1"
+set "SMB_RUNTIME_SCRIPT=%~dp0Remove-SMBRuntime.ps1"
 if not exist "%SMB_RUNTIME_SCRIPT%" (
     echo.
-    echo [ERROR] Install-SMBRuntime.ps1 was not found beside this file.
-    echo [ERRO] Install-SMBRuntime.ps1 nao foi encontrado nesta pasta.
-    echo What to do: run UNINSTALL.cmd from the Tools\Windows folder inside the SMB Runtime mod that Steam downloaded, not from a copy.
-    echo O que fazer: rode o UNINSTALL.cmd da pasta Tools\Windows dentro do mod SMB Runtime que a Steam baixou, nao de uma copia.
+    echo [ERROR] Remove-SMBRuntime.ps1 was not found beside this file.
+    echo [ERRO] Remove-SMBRuntime.ps1 nao foi encontrado nesta pasta.
+    echo What to do: run UNINSTALL.cmd from the Tools\Windows folder of the whole SMB Runtime mod folder, with Remove-SMBRuntime.ps1 beside it.
+    echo O que fazer: rode o UNINSTALL.cmd da pasta Tools\Windows da pasta inteira do mod SMB Runtime, com o Remove-SMBRuntime.ps1 ao lado.
     set "SMB_RUNTIME_EXIT=2"
     goto :finish
 )

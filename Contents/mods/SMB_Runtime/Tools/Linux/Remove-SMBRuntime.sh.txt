@@ -3,24 +3,23 @@ set -Eeuo pipefail
 umask 077
 
 PRODUCT="SMB Runtime"
-ACTION="install"
+ACTION="status"
 GAME_ROOT=""
 RUNTIME_ROOT=""
 STATE_ROOT="${XDG_DATA_HOME:-${HOME}/.local/share}/SMB Runtime"
 
 usage() {
     cat <<'EOF'
-SMB Runtime dedicated-server setup for Linux
+SMB Runtime removal for Linux dedicated servers
+
+SMB Runtime is discontinued; there is nothing to install.
 
 Usage:
-  ./Install-SMBRuntime.sh repair    --game-root /path/to/pzserver [--runtime-root /path/to/SMB_Runtime]
-  ./Install-SMBRuntime.sh uninstall --game-root /path/to/pzserver
-  ./Install-SMBRuntime.sh status    --game-root /path/to/pzserver
+  bash Remove-SMBRuntime.sh.txt uninstall --game-root /path/to/pzserver
+  bash Remove-SMBRuntime.sh.txt status    --game-root /path/to/pzserver
 
-The server must be stopped. The installer never edits projectzomboid.jar.
-Repair also installs the first time. It can reapply SMB Runtime after the
-original launcher is restored. It keeps the verified backup and protects
-launcher changes it cannot identify.
+The server must be stopped. Uninstall puts back the launcher backup kept by the
+setup and refuses to touch a launcher it cannot identify.
 EOF
 }
 
@@ -46,9 +45,13 @@ PY
 
 while (($#)); do
     case "$1" in
-        install|repair|uninstall|status)
+        uninstall|status)
             ACTION="$1"
             shift
+            ;;
+        install|repair)
+            printf '%s\n' 'SMB Runtime is discontinued; nothing to install. This script only removes SMB Runtime: bash UNINSTALL.sh.txt --game-root /path/to/server' >&2
+            fail "discontinued_nothing_to_install"
             ;;
         --game-root)
             (($# >= 2)) || fail "missing_game_root_value"
